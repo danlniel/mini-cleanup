@@ -76,7 +76,7 @@ type Rule struct {
 - `Match` supports: exact home-relative paths and `**/name` suffix globs.
 - `Guard` prevents false positives: `**/build` only matches when the parent dir contains `build.gradle`/`build.gradle.kts`; `**/node_modules` requires a sibling `package.json`.
 - Matched directories are not descended into for further rule matching (a `node_modules` inside another `node_modules` is part of the outer finding).
-- **Precedence:** the most specific match wins — a path claimed by a narrower rule (e.g. `~/Library/Caches/Homebrew`) is excluded from any broader rule that also covers it (e.g. the `app-caches` aggregate over `~/Library/Caches`).
+- **Precedence:** the most specific match wins — a path claimed by a narrower rule (e.g. `~/Library/Caches/Homebrew`) is excluded from any broader rule that also covers it (e.g. the `app-caches` aggregate over `~/Library/Caches`). **Precedence binds removal too:** removing an aggregate finding deletes its contents entry-by-entry, keeps the directory itself, and skips any child path claimed by another rule — an aggregate's removal must never touch what its Size excludes.
 
 ### Safety levels
 
@@ -116,7 +116,7 @@ type Rule struct {
 | homebrew-cache | `~/Library/Caches/Homebrew` | — | Safe | re-download |
 | app-caches | `~/Library/Caches` (aggregate, minus dev entries above) | — | Review | apps rebuild caches; some re-download data |
 | logs | `~/Library/Logs`, `/Library/Logs` | — | Safe | diagnostic history lost |
-| trash | `~/.Trash` | — | Review | emptying is irreversible (this finding is always a permanent empty — "move to Trash" does not apply to the Trash itself) |
+| trash | `~/.Trash` | — | Review | emptying is irreversible (this finding is always a permanent empty — "move to Trash" does not apply to the Trash itself; **the confirm screen must repeat this warning whenever the trash finding is selected**) |
 | ios-backups | `~/Library/Application Support/MobileSync/Backup` | — | Review | device backups lost |
 
 Roadmap rules (not v1): Unity `Library/`, JetBrains caches, Flutter/Dart pub cache, Composer, Maven `~/.m2`.
@@ -125,12 +125,12 @@ Roadmap rules (not v1): Unity `Library/`, JetBrains caches, Flutter/Dart pub cac
 
 - Default root: `/`. `--path <dir>` scopes the scan.
 - **Two exclusion tiers:**
-  - *Sized-only* (`/System`, `/private/var/vm`, firmlinked duplicates): walked for size accounting only — no rule matching, no unrecognized-detection recursion. If total ≥ threshold, shown as a single ○ Info entry.
-  - *Fully skipped* (`/Volumes` external/network mounts, Time Machine local snapshots, dataless/cloud-placeholder files — detected via file flags so iCloud content is never downloaded by scanning): not walked at all.
+  - *Sized-only* (`/System`, `/private/var/vm`): walked for size accounting only — no rule matching, no unrecognized-detection recursion. If total ≥ threshold, shown as a single ○ Info entry.
+  - *Fully skipped* (`/Volumes` external/network mounts, **firmlink duplicates `/System/Volumes/Data` and `/System/Volumes/VM`** — walking them double-counts the entire data volume/swap, Time Machine local snapshots, dataless/cloud-placeholder files — detected via file flags so iCloud content is never downloaded by scanning): not walked at all.
 - Parallel walk with a worker pool sized to CPU count; symlinks never followed; hard-link double-counting avoided by inode tracking for multi-linked files.
 - Permission-denied dirs are skipped, counted, and reported: *"N locations unreadable — grant Terminal Full Disk Access in System Settings to include them."* The tool never requests elevation itself.
 - During the walk, each finding records subtree max-mtime → rendered as an age ("untouched for 8 months") = the "worth cleaning" signal, obtained at zero extra cost.
-- Unrecognized detection: after rule matching, any remaining directory whose aggregated size (excluding rule-matched subtrees) ≥ threshold (default 1 GB, `--min-size`) becomes an ○ Info finding. To report the most useful path, the finding descends to the deepest directory that still holds ≥ 80% of that size (a 30 GB `~/Movies/raw-footage` reports that folder, not `~/Movies`); siblings that independently exceed the threshold become separate findings.
+- Unrecognized detection: after rule matching, any remaining directory whose aggregated size (excluding rule-matched subtrees) ≥ threshold (default 1 GB, `--min-size`) becomes an ○ Info finding. To report the most useful path, the finding descends to the deepest directory that still holds ≥ 80% of that size (a 30 GB `~/Movies/raw-footage` reports that folder, not `~/Movies`); siblings that independently exceed the threshold become separate findings. **A candidate that contains the home directory or any protected root is never kept as a finding** — resolution always descends into its candidate children instead (and drops the candidate if it has none): the tool must never offer an ancestor of protected data for deletion.
 
 ## 6. UI
 
@@ -145,6 +145,7 @@ Four screens, keyboard-driven, Bubble Tea + lipgloss. Style: calm and minimal �
 
 - **Trash by default:** items are renamed into `~/.Trash` with collision-safe names (`name`, `name 2`, …). Items on another volume are renamed into that volume's `.Trashes/<uid>/` (still a same-volume rename — never a copy). Everything is restorable until the user empties Trash.
 - `--permanent` flag switches to direct removal with an extra confirmation step.
+- **Protection is bidirectional:** a path is blocked if it lies *under* a protected root **or if it *contains* one** (or contains/equals the home directory itself) — deleting an ancestor of protected data is deleting the data. The Protected flag is computed for **every** finding (not only Info) so the UI never offers a never-deletable item for selection.
 - **Protected roots (hard-coded, rules can never override; Info items under them are shown but marked "protected — delete manually"):** `~/Documents`, `~/Desktop`, `~/Pictures`, `~/Movies`, `~/Music`, `/Applications`, `/System`, `/usr`, `/bin`, `/sbin`, `/etc`, `/opt`. `~/Library` is protected *except* paths matched by an explicit rule. `~/Downloads` is deliberately **not** protected (classic junk staging area) — Info items there are deletable after per-item confirm.
 - Every deletion re-verifies immediately before removal that the path still exists, is still a directory/file of the expected kind, and still matches its rule (guards included).
 - Nothing is ever removed without the confirm screen. No auto/background mode exists in v1.
