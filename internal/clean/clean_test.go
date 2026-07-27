@@ -170,6 +170,8 @@ func TestBlockedHardening(t *testing.T) {
 		{findings.Finding{Path: "/Users/u/DocumentsBackup/big", RuleID: ""}, false},
 		// rule-matched finding under an absolute protected root stays blocked
 		{findings.Finding{Path: "/Applications/Foo.app/Contents/cache", RuleID: "app-caches"}, true},
+		// the filesystem root itself must never be operated on
+		{findings.Finding{Path: "/", RuleID: ""}, true},
 	}
 	for _, c := range cases {
 		if got := Blocked(c.f, home); got != c.want {

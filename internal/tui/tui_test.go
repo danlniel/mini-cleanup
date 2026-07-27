@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"strings"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -130,6 +131,23 @@ func TestPermanentDoubleConfirm(t *testing.T) {
 	m = nm.(Model)
 	if m.screen != screenClean || cmd == nil {
 		t.Fatal("second y must execute")
+	}
+}
+
+func TestConfirmWarnsOnTrashEmpty(t *testing.T) {
+	m := New(nil, func(fs []findings.Finding) tea.Cmd { return nil }, false)
+	res := scan.Result{Findings: []findings.Finding{
+		{Path: "/Users/u/.Trash", Size: 100, Safety: findings.Review, RuleID: "trash"},
+	}}
+	nm, _ := m.Update(ScanDoneMsg(res))
+	m = nm.(Model)
+	m = press(t, m, " ", "c")
+	if m.screen != screenConfirm {
+		t.Fatalf("expected confirm screen, got %v", m.screen)
+	}
+	view := m.View()
+	if !strings.Contains(view, "PERMANENTLY") {
+		t.Errorf("confirm view must warn about permanent trash empty; got:\n%s", view)
 	}
 }
 

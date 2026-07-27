@@ -127,7 +127,7 @@ func Scan(opts Options, m *rules.Matcher, onProgress func(Progress)) Result {
 		if !strings.HasPrefix(p, opts.Root) {
 			continue
 		}
-		st := s.sizeOnly(p)
+		st := s.sizeOnly(p, skip)
 		if st.size >= opts.MinSize {
 			s.findings = append(s.findings, findings.Finding{
 				Category: "macOS system", Path: p, Size: st.size, Items: st.items,
@@ -224,8 +224,10 @@ func (s *scanner) walk(dir string, insideMatch bool, skip map[string]bool) stats
 	return st
 }
 
-// sizeOnly walks sequentially for accounting only (SizedOnly tier).
-func (s *scanner) sizeOnly(dir string) stats {
+// sizeOnly walks sequentially for accounting only (SizedOnly tier). It honors
+// the same skip set as the main walk so firmlink mirrors under a sized-only
+// root (e.g. /System/Volumes/Data) are not double-counted (spec §5).
+func (s *scanner) sizeOnly(dir string, skip map[string]bool) stats {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		s.unreadable.Add(1)
@@ -234,11 +236,11 @@ func (s *scanner) sizeOnly(dir string) stats {
 	var st stats
 	for _, e := range entries {
 		full := filepath.Join(dir, e.Name())
-		if e.Type()&os.ModeSymlink != 0 {
+		if skip[full] || e.Type()&os.ModeSymlink != 0 {
 			continue
 		}
 		if e.IsDir() {
-			st.add(s.sizeOnly(full))
+			st.add(s.sizeOnly(full, skip))
 			continue
 		}
 		fi, err := e.Info()

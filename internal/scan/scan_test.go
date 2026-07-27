@@ -195,6 +195,28 @@ func TestScanUnreadableCounted(t *testing.T) {
 	}
 }
 
+func TestSizedOnlyHonorsSkip(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	sys := filepath.Join(root, "sys")
+	write(t, filepath.Join(sys, "real"), 8000)
+	mirror := filepath.Join(sys, "Volumes", "Data")
+	write(t, filepath.Join(mirror, "dup"), 50000)
+
+	m := rules.NewMatcher(rules.Seed(), home)
+	res := Scan(Options{Root: root, Home: home, MinSize: 5000, Workers: 1,
+		SizedOnly: []string{sys}, Skip: []string{mirror}}, m, nil)
+
+	if res.TotalBytes != 8000 {
+		t.Errorf("skipped mirror was walked: TotalBytes = %d, want 8000", res.TotalBytes)
+	}
+	for _, f := range res.Findings {
+		if f.Category == "macOS system" && f.Size != 8000 {
+			t.Errorf("sized-only finding includes skipped mirror: Size = %d, want 8000", f.Size)
+		}
+	}
+}
+
 func TestScanSizedOnlyAndAge(t *testing.T) {
 	root := t.TempDir()
 	home := filepath.Join(root, "home")

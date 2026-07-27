@@ -54,6 +54,9 @@ func Blocked(f findings.Finding, home string) bool {
 	if !filepath.IsAbs(p) {
 		return true // never operate on relative or malformed paths
 	}
+	if p == "/" {
+		return true // never operate on the filesystem root
+	}
 	under := func(root string) bool {
 		return p == root || strings.HasPrefix(p, root+string(filepath.Separator))
 	}
