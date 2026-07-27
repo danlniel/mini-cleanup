@@ -1,0 +1,16 @@
+version: 2
+project_name: mini-cleanup
+builds:
+  - main: ./cmd/mini-cleanup
+    binary: mini-cleanup
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+archives:
+  - formats: [tar.gz]
