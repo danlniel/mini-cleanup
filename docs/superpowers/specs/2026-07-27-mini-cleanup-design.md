@@ -76,6 +76,7 @@ type Rule struct {
 - `Match` supports: exact home-relative paths and `**/name` suffix globs.
 - `Guard` prevents false positives: `**/build` only matches when the parent dir contains `build.gradle`/`build.gradle.kts`; `**/node_modules` requires a sibling `package.json`.
 - Matched directories are not descended into for further rule matching (a `node_modules` inside another `node_modules` is part of the outer finding).
+- **Precedence:** the most specific match wins — a path claimed by a narrower rule (e.g. `~/Library/Caches/Homebrew`) is excluded from any broader rule that also covers it (e.g. the `app-caches` aggregate over `~/Library/Caches`).
 
 ### Safety levels
 
@@ -115,7 +116,7 @@ type Rule struct {
 | homebrew-cache | `~/Library/Caches/Homebrew` | — | Safe | re-download |
 | app-caches | `~/Library/Caches` (aggregate, minus dev entries above) | — | Review | apps rebuild caches; some re-download data |
 | logs | `~/Library/Logs`, `/Library/Logs` | — | Safe | diagnostic history lost |
-| trash | `~/.Trash` | — | Review | emptying is irreversible |
+| trash | `~/.Trash` | — | Review | emptying is irreversible (this finding is always a permanent empty — "move to Trash" does not apply to the Trash itself) |
 | ios-backups | `~/Library/Application Support/MobileSync/Backup` | — | Review | device backups lost |
 
 Roadmap rules (not v1): Unity `Library/`, JetBrains caches, Flutter/Dart pub cache, Composer, Maven `~/.m2`.
@@ -123,11 +124,13 @@ Roadmap rules (not v1): Unity `Library/`, JetBrains caches, Flutter/Dart pub cac
 ## 5. Scanning
 
 - Default root: `/`. `--path <dir>` scopes the scan.
-- **Excluded from the walk:** `/System`, `/private/var/vm`, `/Volumes` (external/network mounts), Time Machine local snapshots, firmlinked duplicates, and dataless/cloud-placeholder files (checked via file flags so iCloud files are never downloaded by scanning). Excluded system paths still get a shallow size check — if one exceeds the threshold it appears as ○ Info.
+- **Two exclusion tiers:**
+  - *Sized-only* (`/System`, `/private/var/vm`, firmlinked duplicates): walked for size accounting only — no rule matching, no unrecognized-detection recursion. If total ≥ threshold, shown as a single ○ Info entry.
+  - *Fully skipped* (`/Volumes` external/network mounts, Time Machine local snapshots, dataless/cloud-placeholder files — detected via file flags so iCloud content is never downloaded by scanning): not walked at all.
 - Parallel walk with a worker pool sized to CPU count; symlinks never followed; hard-link double-counting avoided by inode tracking for multi-linked files.
 - Permission-denied dirs are skipped, counted, and reported: *"N locations unreadable — grant Terminal Full Disk Access in System Settings to include them."* The tool never requests elevation itself.
 - During the walk, each finding records subtree max-mtime → rendered as an age ("untouched for 8 months") = the "worth cleaning" signal, obtained at zero extra cost.
-- Unrecognized detection: after rule matching, any remaining directory whose *own* aggregated size (excluding rule-matched subtrees) ≥ threshold (default 1 GB, `--min-size`) and which sits under a user-content root becomes an ○ Info finding at the deepest level that concentrates the size (a 30 GB `~/Movies/raw-footage` reports that folder, not `~/Movies`).
+- Unrecognized detection: after rule matching, any remaining directory whose aggregated size (excluding rule-matched subtrees) ≥ threshold (default 1 GB, `--min-size`) becomes an ○ Info finding. To report the most useful path, the finding descends to the deepest directory that still holds ≥ 80% of that size (a 30 GB `~/Movies/raw-footage` reports that folder, not `~/Movies`); siblings that independently exceed the threshold become separate findings.
 
 ## 6. UI
 
@@ -140,7 +143,7 @@ Four screens, keyboard-driven, Bubble Tea + lipgloss. Style: calm and minimal �
 
 ## 7. Safety model
 
-- **Trash by default:** items are renamed into `~/.Trash` with collision-safe names (`name`, `name 2`, …). Cross-volume paths fall back to copy+delete into that volume's `.Trashes`. Everything is restorable until the user empties Trash.
+- **Trash by default:** items are renamed into `~/.Trash` with collision-safe names (`name`, `name 2`, …). Items on another volume are renamed into that volume's `.Trashes/<uid>/` (still a same-volume rename — never a copy). Everything is restorable until the user empties Trash.
 - `--permanent` flag switches to direct removal with an extra confirmation step.
 - **Protected roots (hard-coded, rules can never override; Info items under them are shown but marked "protected — delete manually"):** `~/Documents`, `~/Desktop`, `~/Pictures`, `~/Movies`, `~/Music`, `/Applications`, `/System`, `/usr`, `/bin`, `/sbin`, `/etc`, `/opt`. `~/Library` is protected *except* paths matched by an explicit rule. `~/Downloads` is deliberately **not** protected (classic junk staging area) — Info items there are deletable after per-item confirm.
 - Every deletion re-verifies immediately before removal that the path still exists, is still a directory/file of the expected kind, and still matches its rule (guards included).
