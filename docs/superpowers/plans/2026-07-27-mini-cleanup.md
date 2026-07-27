@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Go 1.22+; module name `mini-cleanup` (updated to the real GitHub path just before first public push).
+- Go 1.24+ (bubbletea v1.3 floor; amended from 1.22 during Task 1); module name `mini-cleanup` (updated to the real GitHub path just before first public push).
 - External deps allowed: `github.com/charmbracelet/bubbletea`, `github.com/charmbracelet/lipgloss` ONLY. Everything else stdlib.
 - macOS-only v1; binary must run standalone (no Go toolchain on the user's machine).
 - Sizes are 1000-based ("11.0 GB", like Finder). Threshold default 1 GB.
@@ -2605,7 +2605,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version: 'stable'
       - run: go vet ./...
       - run: go test -race ./...
   release:
@@ -2620,7 +2620,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.22'
+          go-version: 'stable'
       - uses: goreleaser/goreleaser-action@v6
         with:
           args: release --clean
