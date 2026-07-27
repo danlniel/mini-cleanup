@@ -38,8 +38,12 @@ var absProtected = []string{"/Applications", "/System", "/usr", "/bin", "/sbin",
 // Blocked reports whether removing f is forbidden (spec §7). ~/Library is
 // blocked only for unrecognized findings; rule-matched paths there are fine.
 func Blocked(f findings.Finding, home string) bool {
+	p := filepath.Clean(f.Path)
+	if !filepath.IsAbs(p) {
+		return true // never operate on relative or malformed paths
+	}
 	under := func(root string) bool {
-		return f.Path == root || strings.HasPrefix(f.Path, root+string(filepath.Separator))
+		return p == root || strings.HasPrefix(p, root+string(filepath.Separator))
 	}
 	for _, r := range homeProtected {
 		if under(filepath.Join(home, r)) {
@@ -68,8 +72,8 @@ type Cleaner struct {
 	Reverify func(findings.Finding) bool
 }
 
-// Remove deletes one finding. Order: Blocked → Reverify → trash-rule special
-// case → mode-specific removal.
+// Remove deletes one finding. Order: Blocked → existence check → Reverify →
+// trash-rule special case → mode-specific removal.
 func (c *Cleaner) Remove(f findings.Finding) ItemResult {
 	res := ItemResult{Path: f.Path}
 	if Blocked(f, c.Home) {
@@ -136,8 +140,12 @@ func (c *Cleaner) trashDest(target string) (string, error) {
 	base := filepath.Base(target)
 	dest := filepath.Join(dir, base)
 	for i := 2; ; i++ {
-		if _, err := os.Lstat(dest); os.IsNotExist(err) {
+		_, err := os.Lstat(dest)
+		if os.IsNotExist(err) {
 			return dest, nil
+		}
+		if err != nil {
+			return "", fmt.Errorf("cannot probe trash destination %s: %w", dest, err)
 		}
 		dest = filepath.Join(dir, fmt.Sprintf("%s %d", base, i))
 	}

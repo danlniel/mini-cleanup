@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"mini-cleanup/internal/findings"
 )
@@ -110,5 +111,60 @@ func TestRemoveTrashRuleAlwaysEmpties(t *testing.T) {
 	entries, _ := os.ReadDir(fakeTrash)
 	if len(entries) != 0 {
 		t.Errorf("trash not emptied: %d entries left", len(entries))
+	}
+}
+
+func TestBlockedHardening(t *testing.T) {
+	home := "/Users/u"
+	cases := []struct {
+		f    findings.Finding
+		want bool
+	}{
+		// path traversal must not bypass the denylist
+		{findings.Finding{Path: "/Users/u/Library/../Documents/x", RuleID: "node-modules"}, true},
+		// relative paths are always blocked
+		{findings.Finding{Path: "Documents/x", RuleID: ""}, true},
+		// prefix boundary: sibling dirs sharing a prefix are NOT blocked
+		{findings.Finding{Path: "/Applications2/tool", RuleID: ""}, false},
+		{findings.Finding{Path: "/Users/u/DocumentsBackup/big", RuleID: ""}, false},
+		// rule-matched finding under an absolute protected root stays blocked
+		{findings.Finding{Path: "/Applications/Foo.app/Contents/cache", RuleID: "app-caches"}, true},
+	}
+	for _, c := range cases {
+		if got := Blocked(c.f, home); got != c.want {
+			t.Errorf("Blocked(%q, rule=%q) = %v, want %v", c.f.Path, c.f.RuleID, got, c.want)
+		}
+	}
+}
+
+func TestTrashDestProbeErrorSurfaces(t *testing.T) {
+	work := t.TempDir()
+	trash := filepath.Join(work, "trash")
+	if err := os.MkdirAll(trash, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(work, "proj", "node_modules")
+	mkdirWithFile(t, target)
+	// existing entry, then make the trash dir unsearchable so the second
+	// Lstat probe fails with a non-ENOENT error
+	mkdirWithFile(t, filepath.Join(trash, "node_modules"))
+	if err := os.Chmod(trash, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(trash, 0o755) })
+
+	c := &Cleaner{Mode: ModeTrash, Home: work, TrashDir: trash}
+	done := make(chan ItemResult, 1)
+	go func() { done <- c.Remove(findings.Finding{Path: target, RuleID: "node-modules"}) }()
+	select {
+	case res := <-done:
+		if res.Err == nil {
+			t.Error("expected error when trash destination cannot be probed")
+		}
+		if _, err := os.Stat(target); err != nil {
+			t.Error("target must be untouched on trash probe failure")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Remove hung — collision loop did not surface the error")
 	}
 }
