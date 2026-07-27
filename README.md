@@ -12,14 +12,20 @@ more — the gigabytes that generic cleaners can't explain.
 
 ## Install
 
-Download the binary for your Mac (Apple Silicon or Intel) from
+Download the archive for your Mac (Apple Silicon or Intel) from
 [Releases](../../releases), then:
 
 ```sh
-chmod +x mini-cleanup && ./mini-cleanup
+tar -xzf mini-cleanup_*.tar.gz
+xattr -d com.apple.quarantine ./mini-cleanup   # unsigned binary: clear Gatekeeper quarantine
+./mini-cleanup
 ```
 
-No runtime, no dependencies. Or build from source: `go build ./cmd/mini-cleanup`.
+The `xattr` step is needed because the binary is not yet signed/notarized, so
+macOS Gatekeeper quarantines it on download (dropped once notarization or a brew
+tap lands). No runtime, no dependencies.
+
+Or build from source: `go build ./cmd/mini-cleanup`.
 
 ## Usage
 

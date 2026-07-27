@@ -3,6 +3,7 @@ package rules
 import (
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"mini-cleanup/internal/findings"
@@ -18,12 +19,11 @@ type Matcher struct {
 	exact map[string]*Rule // expanded absolute path -> rule
 	globs []globEntry
 	byID  map[string]*Rule
-	home  string
 }
 
 // NewMatcher expands ~-prefixed rule paths against home and indexes rules.
 func NewMatcher(rs []Rule, home string) *Matcher {
-	m := &Matcher{exact: map[string]*Rule{}, byID: map[string]*Rule{}, home: home}
+	m := &Matcher{exact: map[string]*Rule{}, byID: map[string]*Rule{}}
 	for i := range rs {
 		r := &rs[i]
 		m.byID[r.ID] = r
@@ -68,16 +68,18 @@ func (m *Matcher) MatchDir(path string, parentEntries []string, insideMatch bool
 	return nil
 }
 
-// HasDescendantRule reports whether an exact rule path lies strictly under
-// path — the walker must keep descending to carve those findings out.
-func (m *Matcher) HasDescendantRule(path string) bool {
+// CarvePaths returns the exact-rule paths lying strictly under path —
+// carve-outs an aggregate finding's removal must skip.
+func (m *Matcher) CarvePaths(path string) []string {
 	prefix := path + string(filepath.Separator)
+	var out []string
 	for p := range m.exact {
 		if strings.HasPrefix(p, prefix) {
-			return true
+			out = append(out, p)
 		}
 	}
-	return false
+	sort.Strings(out)
+	return out
 }
 
 // StillMatches re-verifies a finding immediately before deletion (spec §7).

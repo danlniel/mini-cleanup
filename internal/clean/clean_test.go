@@ -32,6 +32,11 @@ func TestBlocked(t *testing.T) {
 		{findings.Finding{Path: "/Users/u/Library/Developer/Xcode/DerivedData", RuleID: "xcode-deriveddata"}, false},
 		{findings.Finding{Path: "/Users/u/Downloads/old.dmg", RuleID: ""}, false},
 		{findings.Finding{Path: "/Users/u/dev/big-thing", RuleID: ""}, false},
+		// containment (spec §7): the home dir itself and any ancestor of it
+		// are blocked — deleting an ancestor of protected data deletes it.
+		{findings.Finding{Path: home, RuleID: ""}, true},
+		{findings.Finding{Path: filepath.Dir(home), RuleID: ""}, true},
+		{findings.Finding{Path: "/Users/u/dev", RuleID: ""}, false},
 	}
 	for _, c := range cases {
 		if got := Blocked(c.f, home); got != c.want {
@@ -111,6 +116,42 @@ func TestRemoveTrashRuleAlwaysEmpties(t *testing.T) {
 	entries, _ := os.ReadDir(fakeTrash)
 	if len(entries) != 0 {
 		t.Errorf("trash not emptied: %d entries left", len(entries))
+	}
+}
+
+func TestRemoveAggregateSkipsCarveOuts(t *testing.T) {
+	work := t.TempDir()
+	trash := t.TempDir()
+	caches := filepath.Join(work, "Caches")
+	mkdirWithFile(t, filepath.Join(caches, "com.some.app"))
+	mkdirWithFile(t, filepath.Join(caches, "Homebrew"))
+	brew := filepath.Join(caches, "Homebrew")
+
+	c := &Cleaner{
+		Mode: ModeTrash, Home: work, TrashDir: trash,
+		CarvePaths: func(string) []string { return []string{brew} },
+	}
+	res := c.Remove(findings.Finding{RuleID: "app-caches", Path: caches, Size: 4})
+	if res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	if res.Freed != 4 {
+		t.Errorf("Freed = %d, want 4", res.Freed)
+	}
+	// carved-out child must be kept in place
+	if _, err := os.Stat(filepath.Join(brew, "data")); err != nil {
+		t.Errorf("carved-out Homebrew child must be kept: %v", err)
+	}
+	// non-carved child must be removed (moved to trash)
+	if _, err := os.Stat(filepath.Join(caches, "com.some.app")); !errors.Is(err, os.ErrNotExist) {
+		t.Error("non-carved child must be removed from the aggregate dir")
+	}
+	if _, err := os.Stat(filepath.Join(trash, "com.some.app", "data")); err != nil {
+		t.Errorf("non-carved child should have moved to trash: %v", err)
+	}
+	// the aggregate directory itself must remain
+	if _, err := os.Stat(caches); err != nil {
+		t.Errorf("aggregate dir itself must be kept: %v", err)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -43,8 +44,13 @@ func main() {
 		fmt.Fprintln(os.Stderr, "invalid --min-size:", err)
 		os.Exit(1)
 	}
+	absPath, err := filepath.Abs(*path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "invalid --path:", err)
+		os.Exit(1)
+	}
 
-	opts := scan.DefaultOptions(*path, home)
+	opts := scan.DefaultOptions(absPath, home)
 	opts.MinSize = threshold
 	matcher := rules.NewMatcher(rules.Seed(), home)
 
@@ -57,12 +63,7 @@ func main() {
 			default: // never block the walker on a slow UI
 			}
 		})
-		// Mark Info findings under protected roots (spec §7).
-		for i := range res.Findings {
-			if res.Findings[i].Safety == findings.Info {
-				res.Findings[i].Protected = clean.Blocked(res.Findings[i], home)
-			}
-		}
+		markProtected(&res, home)
 		doneCh <- res
 	}()
 
@@ -79,7 +80,7 @@ func main() {
 	if *permanent {
 		mode = clean.ModePermanent
 	}
-	cleaner := &clean.Cleaner{Mode: mode, Home: home, Reverify: matcher.StillMatches}
+	cleaner := &clean.Cleaner{Mode: mode, Home: home, Reverify: matcher.StillMatches, CarvePaths: matcher.CarvePaths}
 	runClean := func(sel []findings.Finding) tea.Cmd {
 		return func() tea.Msg {
 			results := make([]clean.ItemResult, 0, len(sel))
@@ -94,6 +95,14 @@ func main() {
 	if _, err := prog.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+}
+
+// markProtected flags findings the cleaner would refuse, so the UI never
+// offers them for selection.
+func markProtected(res *scan.Result, home string) {
+	for i := range res.Findings {
+		res.Findings[i].Protected = clean.Blocked(res.Findings[i], home)
 	}
 }
 

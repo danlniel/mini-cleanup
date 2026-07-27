@@ -1,6 +1,28 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"mini-cleanup/internal/findings"
+	"mini-cleanup/internal/scan"
+)
+
+func TestMarkProtected(t *testing.T) {
+	home := "/Users/u"
+	res := &scan.Result{Findings: []findings.Finding{
+		{Path: "/Users/u/Documents/proj", Safety: findings.Safe, RuleID: ""}, // under a protected root
+		{Path: "/Users/u/dev/big", Safety: findings.Info, RuleID: ""},        // outside → deletable
+		{Path: "/Users/u", Safety: findings.Info, RuleID: ""},                // home itself → protected
+	}}
+	markProtected(res, home)
+	want := []bool{true, false, true}
+	for i, w := range want {
+		if res.Findings[i].Protected != w {
+			t.Errorf("Findings[%d] (%s).Protected = %v, want %v",
+				i, res.Findings[i].Path, res.Findings[i].Protected, w)
+		}
+	}
+}
 
 func TestParseSize(t *testing.T) {
 	cases := []struct {

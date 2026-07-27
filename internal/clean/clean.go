@@ -35,8 +35,20 @@ var homeProtected = []string{"Documents", "Desktop", "Pictures", "Movies", "Musi
 // absProtected are absolute roots no finding may ever delete from.
 var absProtected = []string{"/Applications", "/System", "/usr", "/bin", "/sbin", "/etc", "/opt"}
 
+// ProtectedPaths returns every absolute path Blocked treats as protected,
+// including the home directory itself.
+func ProtectedPaths(home string) []string {
+	out := []string{home}
+	for _, r := range homeProtected {
+		out = append(out, filepath.Join(home, r))
+	}
+	return append(out, absProtected...)
+}
+
 // Blocked reports whether removing f is forbidden (spec §7). ~/Library is
 // blocked only for unrecognized findings; rule-matched paths there are fine.
+// Protection is bidirectional: a path is blocked if it lies UNDER a protected
+// root or if it CONTAINS (is an ancestor of / equals) one — including home.
 func Blocked(f findings.Finding, home string) bool {
 	p := filepath.Clean(f.Path)
 	if !filepath.IsAbs(p) {
@@ -58,6 +70,13 @@ func Blocked(f findings.Finding, home string) bool {
 	if f.RuleID == "" && under(filepath.Join(home, "Library")) {
 		return true
 	}
+	// Reverse containment: refuse anything that is (or is an ancestor of) a
+	// protected root — deleting an ancestor of protected data deletes it.
+	for _, pp := range ProtectedPaths(home) {
+		if pp == p || strings.HasPrefix(pp, p+string(filepath.Separator)) {
+			return true
+		}
+	}
 	return false
 }
 
@@ -70,6 +89,11 @@ type Cleaner struct {
 	TrashDir string
 	// Reverify re-checks a finding right before removal. nil = existence only.
 	Reverify func(findings.Finding) bool
+	// CarvePaths returns exact-rule paths carved out of an aggregate finding
+	// (spec §4): when non-empty for a finding, its removal deletes CONTENTS
+	// entry-by-entry, keeps the directory, and skips those carve paths. nil =
+	// no carve-outs (whole-finding removal).
+	CarvePaths func(path string) []string
 }
 
 // Remove deletes one finding. Order: Blocked → existence check → Reverify →
@@ -106,6 +130,40 @@ func (c *Cleaner) Remove(f findings.Finding) ItemResult {
 		return res
 	}
 
+	// Aggregate removal with carve-outs (spec §4): remove the finding's
+	// CONTENTS entry-by-entry, keep the directory itself, and skip any entry
+	// that is (or is an ancestor of) a carved-out rule path. An aggregate's
+	// removal must never touch what its Size excludes.
+	if f.RuleID != "" && c.CarvePaths != nil {
+		if carves := c.CarvePaths(f.Path); len(carves) > 0 {
+			entries, err := os.ReadDir(f.Path)
+			if err != nil {
+				res.Err = err
+				return res
+			}
+			sep := string(filepath.Separator)
+			for _, e := range entries {
+				entry := filepath.Join(f.Path, e.Name())
+				skip := false
+				for _, cp := range carves {
+					if cp == entry || strings.HasPrefix(cp, entry+sep) {
+						skip = true
+						break
+					}
+				}
+				if skip {
+					continue
+				}
+				if err := c.removeEntry(entry); err != nil {
+					res.Err = err
+					return res
+				}
+			}
+			res.Freed = f.Size
+			return res
+		}
+	}
+
 	if c.Mode == ModePermanent {
 		if err := os.RemoveAll(f.Path); err != nil {
 			res.Err = err
@@ -126,6 +184,19 @@ func (c *Cleaner) Remove(f findings.Finding) ItemResult {
 	}
 	res.Freed = f.Size
 	return res
+}
+
+// removeEntry removes one path according to Mode: trash-rename for ModeTrash,
+// direct removal for ModePermanent.
+func (c *Cleaner) removeEntry(path string) error {
+	if c.Mode == ModePermanent {
+		return os.RemoveAll(path)
+	}
+	dest, err := c.trashDest(path)
+	if err != nil {
+		return err
+	}
+	return os.Rename(path, dest)
 }
 
 // trashDest returns a collision-safe destination path inside the right trash.

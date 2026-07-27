@@ -3,6 +3,7 @@ package scan
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,6 +114,39 @@ func TestScanUnrecognizedConcentration(t *testing.T) {
 	}
 	if info[0].RuleID != "" || info[0].Category != "Unrecognized" {
 		t.Errorf("bad info finding: %+v", info[0])
+	}
+}
+
+func TestScanNeverEmitsProtectedAncestor(t *testing.T) {
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	docs := filepath.Join(home, "Documents")
+	other := filepath.Join(home, "other")
+	// A large blob inside a protected root (~/Documents) and a small sibling
+	// outside it. The scanner must NEVER surface root, home, or Documents (all
+	// ancestors of / equal to protected data) as an Info finding — spec §5/§7.
+	write(t, filepath.Join(docs, "big"), 10000)
+	write(t, filepath.Join(other, "small"), 100)
+
+	m := rules.NewMatcher(rules.Seed(), home)
+	res := Scan(Options{Root: root, Home: home, MinSize: 5000, Workers: 1}, m, nil)
+
+	sep := string(filepath.Separator)
+	for _, f := range res.Findings {
+		if f.Safety != findings.Info {
+			continue
+		}
+		// forbidden: the scan root, home, Documents itself, or any proper
+		// ancestor of Documents (all protect data below them).
+		if f.Path == root || f.Path == home || f.Path == docs ||
+			strings.HasPrefix(docs, f.Path+sep) {
+			t.Errorf("protected ancestor surfaced as Info finding: %s", f.Path)
+		}
+		// anything that does surface may only be at/below the non-protected
+		// sibling.
+		if f.Path != other && !strings.HasPrefix(f.Path, other+sep) {
+			t.Errorf("Info finding outside %s: %s", other, f.Path)
+		}
 	}
 }
 

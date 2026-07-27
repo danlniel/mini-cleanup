@@ -134,7 +134,7 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.screen = screenClean
 			return m, m.runClean(m.selectedFindings())
-		case "esc", "n":
+		case "esc", "n", "q":
 			m.armed = false
 			m.screen = screenFindings
 		}
@@ -406,6 +406,14 @@ func (m Model) viewConfirm() string {
 		dest = warnStyle.Render("→ PERMANENT DELETE — cannot be undone")
 		if m.armed {
 			dest += warnStyle.Render("\n→ press y again to really delete")
+		}
+	}
+	// The trash finding is always a permanent empty regardless of mode — repeat
+	// the warning whenever it is part of the selection (spec §4).
+	for _, f := range sel {
+		if f.RuleID == "trash" {
+			dest += warnStyle.Render("\n→ ~/.Trash will be emptied PERMANENTLY — this cannot be undone")
+			break
 		}
 	}
 	b.WriteString(fmt.Sprintf("\n%s\n%s\n\n%s",

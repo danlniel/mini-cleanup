@@ -3,6 +3,7 @@ package rules
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"mini-cleanup/internal/findings"
@@ -36,13 +37,24 @@ func TestGlobMatchWithGuard(t *testing.T) {
 	}
 }
 
-func TestHasDescendantRule(t *testing.T) {
+func TestCarvePaths(t *testing.T) {
 	m := testMatcher("/Users/u")
-	if !m.HasDescendantRule("/Users/u/Library/Caches") {
-		t.Error("Library/Caches has rule children (Homebrew, pip, ...)")
+	// ~/Library/Caches aggregates several dev caches that each have their own
+	// rule; those must be reported as carve-outs, sorted.
+	got := m.CarvePaths("/Users/u/Library/Caches")
+	want := []string{
+		"/Users/u/Library/Caches/CocoaPods",
+		"/Users/u/Library/Caches/Homebrew",
+		"/Users/u/Library/Caches/Yarn",
+		"/Users/u/Library/Caches/com.apple.dt.Xcode",
+		"/Users/u/Library/Caches/pip",
 	}
-	if m.HasDescendantRule("/Users/u/Library/Caches/Homebrew") {
-		t.Error("Homebrew cache has no rule children")
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("CarvePaths(Library/Caches) = %v, want %v", got, want)
+	}
+	// A leaf rule path has no exact rule children.
+	if got := m.CarvePaths("/Users/u/Library/Caches/Homebrew"); len(got) != 0 {
+		t.Errorf("Homebrew cache has no carve-outs, got %v", got)
 	}
 }
 

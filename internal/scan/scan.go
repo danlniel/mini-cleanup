@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"mini-cleanup/internal/clean"
 	"mini-cleanup/internal/findings"
 	"mini-cleanup/internal/rules"
 )
@@ -37,7 +38,9 @@ func DefaultOptions(root, home string) Options {
 		MinSize:   1_000_000_000,
 		Workers:   runtime.NumCPU(),
 		SizedOnly: []string{"/System", "/private/var/vm"},
-		Skip:      []string{"/Volumes", "/dev"},
+		// /System/Volumes/Data and /System/Volumes/VM are firmlink mirrors of
+		// the data volume/swap — walking them double-counts everything (§5).
+		Skip: []string{"/Volumes", "/dev", "/System/Volumes/Data", "/System/Volumes/VM"},
 	}
 }
 
@@ -297,6 +300,19 @@ func (s *scanner) resolveCandidates() {
 		}
 	}
 
+	// never holds every path that must never be offered for deletion; a
+	// candidate that contains (or equals) one of them is never kept (spec §5).
+	never := clean.ProtectedPaths(s.opts.Home)
+	sep := string(filepath.Separator)
+	containsProtected := func(p string) bool {
+		for _, pp := range never {
+			if pp == p || strings.HasPrefix(pp, p+sep) {
+				return true
+			}
+		}
+		return false
+	}
+
 	var keep []string
 	var visit func(p string)
 	visit = func(p string) {
@@ -307,7 +323,14 @@ func (s *scanner) resolveCandidates() {
 				maxKid = s.candidates[k].size
 			}
 		}
-		if maxKid*10 >= s.candidates[p].size*8 && len(kids) > 0 { // >= 80%
+		cp := containsProtected(p)
+		// Descend when a child concentrates >= 80% of the size, OR when p is an
+		// ancestor of protected data (which must never be kept). If p contains
+		// protected data but has no candidate children, drop it entirely.
+		if (maxKid*10 >= s.candidates[p].size*8 && len(kids) > 0) || cp {
+			if cp && len(kids) == 0 {
+				return
+			}
 			for _, k := range kids {
 				visit(k)
 			}
