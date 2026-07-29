@@ -12,11 +12,11 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"mini-cleanup/internal/clean"
-	"mini-cleanup/internal/findings"
-	"mini-cleanup/internal/rules"
-	"mini-cleanup/internal/scan"
-	"mini-cleanup/internal/tui"
+	"github.com/danlniel/mini-cleanup/internal/clean"
+	"github.com/danlniel/mini-cleanup/internal/findings"
+	"github.com/danlniel/mini-cleanup/internal/rules"
+	"github.com/danlniel/mini-cleanup/internal/scan"
+	"github.com/danlniel/mini-cleanup/internal/tui"
 )
 
 // version is stamped at release time via -ldflags "-X main.version=vX.Y.Z".

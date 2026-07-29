@@ -1,4 +1,4 @@
-module mini-cleanup
+module github.com/danlniel/mini-cleanup
 
 go 1.24.0
 

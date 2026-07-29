@@ -1,7 +1,7 @@
 // Package rules defines the data-driven detectors mini-cleanup knows about.
 package rules
 
-import "mini-cleanup/internal/findings"
+import "github.com/danlniel/mini-cleanup/internal/findings"
 
 // Rule describes one detectable, explainable, cleanable location.
 type Rule struct {

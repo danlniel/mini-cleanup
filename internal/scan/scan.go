@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"time"
 
-	"mini-cleanup/internal/clean"
-	"mini-cleanup/internal/findings"
-	"mini-cleanup/internal/rules"
+	"github.com/danlniel/mini-cleanup/internal/clean"
+	"github.com/danlniel/mini-cleanup/internal/findings"
+	"github.com/danlniel/mini-cleanup/internal/rules"
 )
 
 // Options configures a scan.

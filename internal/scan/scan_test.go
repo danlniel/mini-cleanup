@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"mini-cleanup/internal/findings"
-	"mini-cleanup/internal/rules"
+	"github.com/danlniel/mini-cleanup/internal/findings"
+	"github.com/danlniel/mini-cleanup/internal/rules"
 )
 
 // write creates a file of n bytes.

@@ -9,9 +9,9 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"mini-cleanup/internal/clean"
-	"mini-cleanup/internal/findings"
-	"mini-cleanup/internal/scan"
+	"github.com/danlniel/mini-cleanup/internal/clean"
+	"github.com/danlniel/mini-cleanup/internal/findings"
+	"github.com/danlniel/mini-cleanup/internal/scan"
 )
 
 // Messages produced by the wiring in cmd (or by test stubs).

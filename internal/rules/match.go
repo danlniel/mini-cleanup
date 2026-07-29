@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"mini-cleanup/internal/findings"
+	"github.com/danlniel/mini-cleanup/internal/findings"
 )
 
 type globEntry struct {

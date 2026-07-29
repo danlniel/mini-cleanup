@@ -3,8 +3,8 @@ package main
 import (
 	"testing"
 
-	"mini-cleanup/internal/findings"
-	"mini-cleanup/internal/scan"
+	"github.com/danlniel/mini-cleanup/internal/findings"
+	"github.com/danlniel/mini-cleanup/internal/scan"
 )
 
 func TestMarkProtected(t *testing.T) {

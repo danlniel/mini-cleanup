@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"mini-cleanup/internal/findings"
+	"github.com/danlniel/mini-cleanup/internal/findings"
 )
 
 func mkdirWithFile(t *testing.T, dir string) {

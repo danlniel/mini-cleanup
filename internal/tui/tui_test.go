@@ -6,8 +6,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"mini-cleanup/internal/findings"
-	"mini-cleanup/internal/scan"
+	"github.com/danlniel/mini-cleanup/internal/findings"
+	"github.com/danlniel/mini-cleanup/internal/scan"
 )
 
 func fixtureModel() Model {

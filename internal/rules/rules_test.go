@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"mini-cleanup/internal/findings"
+	"github.com/danlniel/mini-cleanup/internal/findings"
 )
 
 func testMatcher(home string) *Matcher { return NewMatcher(Seed(), home) }

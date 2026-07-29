@@ -9,7 +9,7 @@ import (
 	"strings"
 	"syscall"
 
-	"mini-cleanup/internal/findings"
+	"github.com/danlniel/mini-cleanup/internal/findings"
 )
 
 // Mode selects the removal strategy.
