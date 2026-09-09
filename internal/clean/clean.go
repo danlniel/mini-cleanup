@@ -3,7 +3,9 @@
 package clean
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -124,7 +126,7 @@ func (c *Cleaner) Remove(f findings.Finding) ItemResult {
 			return res
 		}
 		for _, e := range entries {
-			if err := os.RemoveAll(filepath.Join(f.Path, e.Name())); err != nil {
+			if err := removeAllForce(filepath.Join(f.Path, e.Name())); err != nil {
 				res.Err = err
 				return res
 			}
@@ -168,7 +170,7 @@ func (c *Cleaner) Remove(f findings.Finding) ItemResult {
 	}
 
 	if c.Mode == ModePermanent {
-		if err := os.RemoveAll(f.Path); err != nil {
+		if err := removeAllForce(f.Path); err != nil {
 			res.Err = err
 			return res
 		}
@@ -193,13 +195,54 @@ func (c *Cleaner) Remove(f findings.Finding) ItemResult {
 // direct removal for ModePermanent.
 func (c *Cleaner) removeEntry(path string) error {
 	if c.Mode == ModePermanent {
-		return os.RemoveAll(path)
+		return removeAllForce(path)
 	}
 	dest, err := c.trashDest(path)
 	if err != nil {
 		return err
 	}
 	return os.Rename(path, dest)
+}
+
+// removeAllForce removes path, retrying once after restoring owner write
+// permission on the directories inside it.
+//
+// Go writes its module cache read-only on purpose: files land as 0444 and
+// directories as 0555 (~/go/pkg/mod, and the GOPATH that asdf and mise put
+// inside each toolchain). Unlinking a child needs write+execute on its
+// PARENT, so a plain RemoveAll stops partway with EACCES and leaves most of
+// the tree on disk. Trash mode is unaffected — it renames the top directory,
+// which only needs write permission on the grandparent.
+//
+// path has already cleared Blocked and Reverify, so widening permissions
+// stays inside a tree we are about to delete anyway.
+func removeAllForce(path string) error {
+	err := os.RemoveAll(path)
+	if err == nil || !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	if chmodDirsWritable(path) != nil {
+		return err // report the original removal failure, not the chmod one
+	}
+	return os.RemoveAll(path)
+}
+
+// chmodDirsWritable adds owner rwx to every directory under root (root
+// included) so their entries can be unlinked. Files are left alone: removing
+// a read-only file only needs write permission on the directory holding it.
+// WalkDir does not follow symlinks, so this cannot escape root.
+func chmodDirsWritable(root string) error {
+	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return nil // keep going; RemoveAll reports whatever still fails
+		}
+		fi, ierr := d.Info()
+		if ierr != nil {
+			return nil
+		}
+		_ = os.Chmod(p, fi.Mode().Perm()|0o700)
+		return nil
+	})
 }
 
 // trashDest returns a collision-safe destination path inside the right trash.

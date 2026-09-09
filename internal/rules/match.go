@@ -22,6 +22,17 @@ type Matcher struct {
 }
 
 // NewMatcher expands ~-prefixed rule paths against home and indexes rules.
+//
+// Three Match forms are supported:
+//   - "**/name"                  suffix glob, matched anywhere (needs Guards)
+//   - "~/a/b"                    one exact path
+//   - "~/a/*/c", "~/a/Studio*"   a wildcard segment, expanded against the
+//     filesystem NOW into zero or more exact paths
+//
+// The wildcard form exists for caches that live one directory per version:
+// ~/.asdf/installs/golang/*/packages, ~/Library/Caches/Google/AndroidStudio*.
+// It is resolved eagerly, so a directory created after the scan starts is not
+// matched — acceptable, since the scan that follows would not see it either.
 func NewMatcher(rs []Rule, home string) *Matcher {
 	m := &Matcher{exact: map[string]*Rule{}, byID: map[string]*Rule{}}
 	for i := range rs {
@@ -30,12 +41,35 @@ func NewMatcher(rs []Rule, home string) *Matcher {
 		for _, pat := range r.Match {
 			if strings.HasPrefix(pat, "**/") {
 				m.globs = append(m.globs, globEntry{base: strings.TrimPrefix(pat, "**/"), rule: r})
-			} else {
-				m.exact[expand(pat, home)] = r
+				continue
+			}
+			for _, p := range expandExact(pat, home) {
+				m.exact[p] = r
 			}
 		}
 	}
 	return m
+}
+
+// expandExact turns one non-"**/" pattern into the exact paths it names.
+// Without a wildcard that is the path itself, whether or not it exists;
+// with one it is whatever the filesystem currently has.
+func expandExact(pat, home string) []string {
+	full := expand(pat, home)
+	if !strings.ContainsAny(full, "*?[") {
+		return []string{full}
+	}
+	hits, err := filepath.Glob(full)
+	if err != nil {
+		return nil // malformed pattern: match nothing rather than everything
+	}
+	out := hits[:0]
+	for _, h := range hits {
+		if fi, err := os.Lstat(h); err == nil && fi.IsDir() {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 func expand(p, home string) string {

@@ -6,9 +6,15 @@ worth cleaning, and what deleting it costs you. Anything big it does *not*
 recognize is surfaced too, so nothing hides. Removal goes to the Trash by
 default, so everything is restorable.
 
-Built for developers: it knows about Xcode DerivedData, iOS simulators,
-Gradle, node_modules, CocoaPods/SPM, cargo, pip, Docker VMs, Homebrew and
-more — the gigabytes that generic cleaners can't explain.
+Built for developers: it knows about Xcode DerivedData and per-device debug
+symbols, iOS simulators, Gradle, node_modules, Next.js and Jest output,
+CocoaPods/SPM, cargo, the Go build and module caches, the GOPATH that asdf and
+mise hide inside each toolchain, uv, Maven, pub, Docker VMs, Homebrew and more
+— the gigabytes that generic cleaners can't explain.
+
+Caches kept one directory per version — device symbols, dated archives, IDE
+caches — are listed one row per version with its age, so the stale ones can go
+while the one you still use stays.
 
 ## Install
 

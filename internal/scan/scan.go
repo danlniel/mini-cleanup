@@ -171,6 +171,10 @@ func (s *scanner) walk(dir string, insideMatch bool, skip map[string]bool) stats
 			r := s.m.MatchDir(full, names, insideMatch)
 			process := func() {
 				if r != nil {
+					if r.PerChild {
+						s.walkPerChild(full, r, skip)
+						return // claimed: contributes nothing upward
+					}
 					cst := s.walk(full, true, skip)
 					s.addFinding(findings.Finding{
 						RuleID: r.ID, Category: r.Category, Path: full,
@@ -265,6 +269,88 @@ func (s *scanner) seenHardlink(fi os.FileInfo) bool {
 	}
 	_, loaded := s.hardlinks.LoadOrStore([2]uint64{uint64(st.Dev), uint64(st.Ino)}, struct{}{})
 	return loaded
+}
+
+// perChildMinSize is the floor for offering a PerChild child its own row. A
+// disk cleaner exists to find gigabytes; nineteen 6 KB Xcode archive rows bury
+// the nine that matter. Children below it still count toward the scan totals,
+// and if NO child clears it the whole match is reported as a single finding.
+// Injectable so tests can exercise the floor without writing tens of MB.
+var perChildMinSize int64 = 10 << 20 // 10 MiB
+
+// walkPerChild emits one finding per immediate subdirectory of dir, for rules
+// that store one directory per version or per device (spec §4, PerChild).
+//
+// A single 32 GB "iOS DeviceSupport" row forces an all-or-nothing choice
+// between nine OS versions; nine rows carrying their own age let the stale
+// ones go and keep the device in daily use. The parent directory is claimed
+// either way, so it contributes nothing upward.
+//
+// The N most recently modified children are downgraded to Review and say so.
+// Loose files sitting directly in dir belong to no child; they are counted
+// into the scan totals but are never offered for deletion. The same is true
+// of children below perChildMinSize.
+func (s *scanner) walkPerChild(dir string, r *rules.Rule, skip map[string]bool) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		s.unreadable.Add(1)
+		return
+	}
+	var kids []findings.Finding
+	var whole stats
+	for _, e := range entries {
+		full := filepath.Join(dir, e.Name())
+		if skip[full] || e.Type()&os.ModeSymlink != 0 {
+			continue
+		}
+		if !e.IsDir() {
+			if fi, ferr := e.Info(); ferr == nil && !isDataless(fi) && !s.seenHardlink(fi) {
+				s.files.Add(1)
+				s.bytes.Add(fi.Size())
+				whole.add(stats{size: fi.Size(), items: 1, last: fi.ModTime()})
+			}
+			continue
+		}
+		cst := s.walk(full, true, skip)
+		whole.add(cst)
+		if cst.size < perChildMinSize {
+			continue // too small to be worth its own row; see perChildMinSize
+		}
+		kids = append(kids, findings.Finding{
+			RuleID: r.ID, Category: r.Category, Path: full,
+			Size: cst.size, Items: cst.items, LastMod: cst.last,
+			Safety: r.Safety, What: r.What, Cost: r.Cost,
+		})
+	}
+
+	// Nothing cleared the floor: fall back to one finding for the whole match,
+	// so a directory made of many small children is still reported rather than
+	// silently dropped.
+	if len(kids) == 0 {
+		if whole.size > 0 {
+			s.addFinding(findings.Finding{
+				RuleID: r.ID, Category: r.Category, Path: dir,
+				Size: whole.size, Items: whole.items, LastMod: whole.last,
+				Safety: r.Safety, What: r.What, Cost: r.Cost,
+			})
+		}
+		return
+	}
+	// Newest first, so KeepNewest protects the ones still in use. Ties break
+	// on path to keep output stable across runs.
+	sort.Slice(kids, func(i, j int) bool {
+		if kids[i].LastMod.Equal(kids[j].LastMod) {
+			return kids[i].Path < kids[j].Path
+		}
+		return kids[i].LastMod.After(kids[j].LastMod)
+	})
+	for i := range kids {
+		if i < r.KeepNewest {
+			kids[i].Safety = findings.Review
+			kids[i].What += " — most recently used of these; likely still needed"
+		}
+		s.addFinding(kids[i])
+	}
 }
 
 func (s *scanner) addFinding(f findings.Finding) {
