@@ -116,7 +116,9 @@ On the real Archives directory this is 11 rows instead of 30.
 ## Not done
 
 Deliberately out of scope: `~/Library/Caches/JetBrains` (unverified on the test
-machine), rustup toolchains and nvm versions (version-manager installs, better
-handled by their own tooling), and a non-interactive `--json` output mode,
-which would be useful for exactly this kind of session but is a separate
-feature.
+machine), and rustup toolchains and nvm versions (version-manager installs,
+better handled by their own tooling).
+
+The non-interactive `--json` output mode listed here originally was built on
+2026-09-09 — see
+[2026-09-09-json-report-mode-design.md](2026-09-09-json-report-mode-design.md).

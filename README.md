@@ -40,7 +40,26 @@ mini-cleanup                 # scan the whole disk
 mini-cleanup --path ~/dev    # scan one folder
 mini-cleanup --min-size 500M # surface unrecognized items over 500 MB
 mini-cleanup --permanent     # delete instead of moving to Trash
+mini-cleanup --json          # print a JSON report and exit; never cleans
 ```
+
+### Non-interactive reports
+
+`--json` scans, writes one JSON document to stdout, and exits. It needs no
+terminal, so it works over SSH, in CI, from a script or from an agent — the
+situations where the TUI cannot start at all:
+
+```sh
+ssh mini 'mini-cleanup --json --path ~ --min-size 500M' | jq '.totals'
+```
+
+It never deletes anything: that path builds no cleaner and no TUI, which is
+why `--json --permanent` is rejected instead of quietly ignoring one flag.
+stdout carries only the JSON document — no progress output — so it pipes
+straight into `jq`; errors go to stderr. Rows arrive in the same order the TUI
+shows them (Safe, then Review, then Info; largest first within each), and
+`totals.by_safety` is what separates reclaimable space from your own data.
+Findings under a protected root are reported with `"protected": true`.
 
 Keys: `j/k` move · `space` select · `a` select all safe · `enter` details ·
 `/` filter · `c` clean selected · `q` quit.
