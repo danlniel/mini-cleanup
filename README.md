@@ -61,6 +61,12 @@ shows them (Safe, then Review, then Info; largest first within each), and
 `totals.by_safety` is what separates reclaimable space from your own data.
 Findings under a protected root are reported with `"protected": true`.
 
+Check `unreadable` before trusting the numbers: it counts directories the scan
+could not open, and while it is non-zero every size in the document is a lower
+bound. Scanning system paths without privileges is the usual cause. A `--path`
+that does not exist or is not a directory is an error (exit 1, message on
+stderr), not an empty report — a script cannot tell those apart otherwise.
+
 Keys: `j/k` move · `space` select · `a` select all safe · `enter` details ·
 `/` filter · `c` clean selected · `q` quit.
 

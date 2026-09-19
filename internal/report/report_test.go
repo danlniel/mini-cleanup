@@ -314,3 +314,43 @@ func firstFindingMap(t *testing.T, b []byte) map[string]any {
 	}
 	return doc.Findings[0]
 }
+
+func TestBuildReportsUnreadableCount(t *testing.T) {
+	// Sizes are a lower bound when directories could not be read, so the
+	// document has to say so — a consumer cannot see the skipped dirs.
+	res := scan.Result{
+		Findings:   []findings.Finding{{Path: "/a", Size: 21_000_000, Safety: findings.Safe}},
+		Unreadable: 3,
+	}
+	r := Build(res, testMeta())
+	if r.Unreadable != 3 {
+		t.Errorf("Unreadable = %d, want 3", r.Unreadable)
+	}
+
+	var buf bytes.Buffer
+	if err := Encode(&buf, r); err != nil {
+		t.Fatalf("Encode: %v", err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if got, ok := doc["unreadable"]; !ok || got != float64(3) {
+		t.Errorf("unreadable = %v (present=%v), want 3", got, ok)
+	}
+}
+
+func TestBuildEmitsUnreadableZero(t *testing.T) {
+	// Always present: a missing key is ambiguous between "none" and "old tool".
+	var buf bytes.Buffer
+	if err := Encode(&buf, Build(scan.Result{}, testMeta())); err != nil {
+		t.Fatalf("Encode: %v", err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if got, ok := doc["unreadable"]; !ok || got != float64(0) {
+		t.Errorf("unreadable = %v (present=%v), want 0", got, ok)
+	}
+}

@@ -105,11 +105,42 @@ in 4.5s over 58 findings. Classifications matched what the machine was known to
 hold — `~/flocksight` as Info and never suggested, CoreSimulator devices and
 Xcode archives as Review, DerivedData and the Tuist `.build` dirs as Safe.
 
+## Three defects found reviewing the first cut
+
+All three were caught by exercising the binary rather than the tests, and all
+three are fixed here.
+
+**`--help` exited 2.** Moving from `flag.CommandLine` to a `FlagSet` with
+`ContinueOnError` — needed to make `run` testable — silently changed this:
+flag's own `ExitOnError` exits 0 for `ErrHelp` and 2 for everything else, and
+returning one code for both lost that. `--help` is a successful request for
+usage and scripts rely on it. Verified against a binary built from the parent
+commit, which exits 0.
+
+**A `--path` that did not exist reported success.** The scan walked nothing and
+the tool printed a valid, empty document with exit 0, so a typo was
+indistinguishable from a clean disk. A person reading the TUI sees an empty
+screen; a script sees `"count": 0` and believes it. `--json` now stats the root
+first and fails with exit 1.
+
+**Unreadable directories silently shortened every total.** This was the worst
+of the three and was a schema decision, not a slip: `scan.Result.Unreadable`
+was collected and deliberately left out of the document. On a tree holding
+220 MB with one `chmod 000` directory, the report read `21.0 MB` with nothing
+to indicate it was incomplete. Scanning system paths without privileges is
+exactly when this bites, and it is exactly the headless audit this feature
+exists for. The document now carries `unreadable`, always present so that a
+missing key is never ambiguous between "none" and "older tool", with sizes
+documented as a lower bound while it is non-zero.
+
+The lesson worth keeping: a number that is quietly wrong is worse than a
+missing one, and a machine-readable interface has no reader to notice.
+
 ## Not done
 
 - Cleaning from `--json` (see above).
-- Scan-wide stats (`TotalFiles`, `Unreadable`) are collected but not in the
-  document. The agreed schema did not include them and the format can grow.
+- `TotalFiles` is collected but not in the document; unlike `Unreadable` it
+  does not change how the reported sizes should be read.
 - Two rule-coverage gaps the report made visible on the mini, both out of scope
   here because this feature changes no rules: `~/cache/edot/esuite/ework-ios`
   (3.7 GB) and `~/builds/.../ework-ios/build` (3.2 GB) land in Info as

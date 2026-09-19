@@ -227,3 +227,46 @@ func writeFile(t *testing.T, path string, size int) {
 		t.Fatal(err)
 	}
 }
+
+func TestRunHelpExitsZero(t *testing.T) {
+	stubTUI(t)
+	var stdout, stderr bytes.Buffer
+
+	// --help is a successful request for usage, not a bad invocation. Scripts
+	// and packaging checks rely on it exiting 0.
+	if code := run([]string{"--help"}, &stdout, &stderr); code != 0 {
+		t.Errorf("exit code = %d, want 0", code)
+	}
+	if !strings.Contains(stderr.String(), "-json") {
+		t.Errorf("usage does not mention -json:\n%s", stderr.String())
+	}
+}
+
+func TestRunJSONRejectsMissingPath(t *testing.T) {
+	stubTUI(t)
+	missing := filepath.Join(t.TempDir(), "no-such-dir")
+	var stdout, stderr bytes.Buffer
+
+	code := run([]string{"--json", "--path", missing}, &stdout, &stderr)
+
+	if code == 0 {
+		t.Error("exit code = 0; a caller cannot tell a typo from a clean disk")
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("stdout = %q, want empty", stdout.String())
+	}
+	if !strings.Contains(stderr.String(), missing) {
+		t.Errorf("stderr = %q, want it to name the path", stderr.String())
+	}
+}
+
+func TestRunJSONRejectsNonDirectoryPath(t *testing.T) {
+	stubTUI(t)
+	file := filepath.Join(t.TempDir(), "a-file")
+	writeFile(t, file, 10)
+	var stdout, stderr bytes.Buffer
+
+	if code := run([]string{"--json", "--path", file}, &stdout, &stderr); code == 0 {
+		t.Error("exit code = 0 for a --path that is a file, want non-zero")
+	}
+}

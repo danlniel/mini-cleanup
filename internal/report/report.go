@@ -26,7 +26,11 @@ type Report struct {
 	ScannedPath  string    `json:"scanned_path"`
 	MinSizeBytes int64     `json:"min_size_bytes"`
 	Totals       Totals    `json:"totals"`
-	Findings     []Finding `json:"findings"`
+	// Unreadable counts directories the scan could not open. When it is
+	// non-zero every size in this document is a lower bound, so a consumer
+	// that ignores it can silently under-report a full disk.
+	Unreadable int       `json:"unreadable"`
+	Findings   []Finding `json:"findings"`
 }
 
 // Totals aggregates every row in the report.
@@ -72,6 +76,7 @@ func Build(res scan.Result, meta Meta) Report {
 		GeneratedAt:  meta.GeneratedAt,
 		ScannedPath:  meta.ScannedPath,
 		MinSizeBytes: meta.MinSizeBytes,
+		Unreadable:   res.Unreadable,
 		Findings:     make([]Finding, 0, len(res.Findings)),
 	}
 

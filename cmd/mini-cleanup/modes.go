@@ -7,6 +7,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"os"
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -24,6 +25,18 @@ import (
 // controlling terminal — over SSH, in CI, or from a script — and what
 // guarantees it cannot delete anything.
 func runReport(cfg config, stdout, stderr io.Writer) int {
+	// A report is consumed by scripts, which cannot tell an empty document
+	// apart from a mistyped path the way a person reading the TUI can. Fail
+	// instead of reporting a clean disk that was never looked at.
+	switch fi, err := os.Stat(cfg.root); {
+	case err != nil:
+		fmt.Fprintln(stderr, "cannot scan --path:", err)
+		return exitFail
+	case !fi.IsDir():
+		fmt.Fprintf(stderr, "--path is not a directory: %s\n", cfg.root)
+		return exitFail
+	}
+
 	// No progress callback: a heartbeat on stdout would corrupt the document,
 	// and keeping stderr quiet makes the contract simply "stdout is JSON".
 	res := scanOnce(cfg, rules.NewMatcher(rules.Seed(), cfg.home), nil)
