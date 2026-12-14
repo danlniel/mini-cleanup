@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/danlniel/mini-cleanup/internal/findings"
@@ -42,11 +43,19 @@ func TestCarvePaths(t *testing.T) {
 	// ~/Library/Caches aggregates several dev caches that each have their own
 	// rule; those must be reported as carve-outs, sorted.
 	got := m.CarvePaths("/Users/u/Library/Caches")
+	// Wildcard rules (*.ShipIt, Google/AndroidStudio*) expand against the real
+	// filesystem; /Users/u does not exist, so they contribute nothing here.
 	want := []string{
 		"/Users/u/Library/Caches/CocoaPods",
 		"/Users/u/Library/Caches/Homebrew",
 		"/Users/u/Library/Caches/Yarn",
 		"/Users/u/Library/Caches/com.apple.dt.Xcode",
+		"/Users/u/Library/Caches/composer",
+		"/Users/u/Library/Caches/go-build",
+		"/Users/u/Library/Caches/gopls",
+		"/Users/u/Library/Caches/ms-playwright",
+		"/Users/u/Library/Caches/node-gyp",
+		"/Users/u/Library/Caches/org.swift.swiftpm",
 		"/Users/u/Library/Caches/pip",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -95,7 +104,58 @@ func TestSeedIntegrity(t *testing.T) {
 		}
 		seen[r.ID] = true
 	}
-	if len(Seed()) != 28 {
-		t.Errorf("Seed() has %d rules, want 28", len(Seed()))
+	if len(Seed()) != 47 {
+		t.Errorf("Seed() has %d rules, want 47", len(Seed()))
+	}
+	for _, r := range Seed() {
+		if r.KeepNewest > 0 && !r.PerChild {
+			t.Errorf("rule %q sets KeepNewest without PerChild", r.ID)
+		}
+		for _, m := range r.Match {
+			if strings.HasPrefix(m, "**/") && len(r.Guards) == 0 {
+				t.Errorf("glob rule %q has no Guards", r.ID)
+			}
+		}
+	}
+}
+
+// A wildcard segment resolves against the filesystem at matcher construction,
+// so version-per-directory caches get one exact match each.
+func TestWildcardSegmentExpansion(t *testing.T) {
+	home := t.TempDir()
+	for _, v := range []string{"1.17.13", "1.22.9"} {
+		if err := os.MkdirAll(filepath.Join(home, ".asdf/installs/golang", v, "packages"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		// A sibling that must NOT match: the toolchain itself.
+		if err := os.MkdirAll(filepath.Join(home, ".asdf/installs/golang", v, "go"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := NewMatcher(Seed(), home)
+	for _, v := range []string{"1.17.13", "1.22.9"} {
+		p := filepath.Join(home, ".asdf/installs/golang", v, "packages")
+		if r := m.MatchDir(p, nil, false); r == nil || r.ID != "toolchain-gopath" {
+			t.Errorf("MatchDir(%s) = %+v, want toolchain-gopath", p, r)
+		}
+		p = filepath.Join(home, ".asdf/installs/golang", v, "go")
+		if r := m.MatchDir(p, nil, false); r != nil {
+			t.Errorf("the toolchain itself must not match, got %+v", r)
+		}
+	}
+}
+
+// A wildcard that matches nothing must not turn into a match-everything rule.
+func TestWildcardWithNoMatchesIsInert(t *testing.T) {
+	home := t.TempDir()
+	m := NewMatcher(Seed(), home)
+	for _, p := range []string{
+		filepath.Join(home, ".asdf/installs/golang/1.22.9/packages"),
+		filepath.Join(home, "Library/Caches/Google/AndroidStudio2024.2"),
+		filepath.Join(home, "Library/Caches/anything.ShipIt"),
+	} {
+		if r := m.MatchDir(p, nil, false); r != nil {
+			t.Errorf("MatchDir(%s) = %+v, want nil (nothing existed at expansion time)", p, r)
+		}
 	}
 }

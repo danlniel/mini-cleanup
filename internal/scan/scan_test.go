@@ -252,3 +252,187 @@ func TestScanSizedOnlyAndAge(t *testing.T) {
 		t.Errorf("LastMod = %v, want ≈ %v", nm.LastMod, past)
 	}
 }
+
+// withPerChildFloor shrinks the PerChild size floor for one test so fixtures
+// can stay byte-scale instead of writing tens of megabytes.
+func withPerChildFloor(t *testing.T, n int64) {
+	t.Helper()
+	prev := perChildMinSize
+	perChildMinSize = n
+	t.Cleanup(func() { perChildMinSize = prev })
+}
+
+// The shipped floor is what keeps a real Archives directory readable.
+func TestPerChildFloorDefault(t *testing.T) {
+	if perChildMinSize != 10<<20 {
+		t.Errorf("perChildMinSize = %d, want 10 MiB", perChildMinSize)
+	}
+}
+
+func findAllByRule(fs []findings.Finding, id string) []findings.Finding {
+	var out []findings.Finding
+	for _, f := range fs {
+		if f.RuleID == id {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// A PerChild rule must emit one finding per version directory rather than one
+// blob, so a stale iOS version can go while the device in daily use stays.
+func TestScanPerChildEmitsOneFindingPerVersion(t *testing.T) {
+	withPerChildFloor(t, 1000)
+	root := t.TempDir()
+	home := root
+	ds := filepath.Join(home, "Library", "Developer", "Xcode", "iOS DeviceSupport")
+	versions := map[string]int{
+		"iPhone12,1 18.6.2 (22G100)": 5000,
+		"iPhone12,1 18.5 (22F76)":    4000,
+		"iPhone12,1 17.7 (21H16)":    3000,
+	}
+	for name, size := range versions {
+		write(t, filepath.Join(ds, name, "Symbols", "lib.dylib"), size)
+	}
+	// A loose file directly in the parent belongs to no child.
+	write(t, filepath.Join(ds, ".DS_Store"), 100)
+
+	// Make 18.6.2 the most recently used one.
+	old := time.Now().Add(-400 * 24 * time.Hour)
+	for name := range versions {
+		if strings.Contains(name, "18.6.2") {
+			continue
+		}
+		if err := os.Chtimes(filepath.Join(ds, name, "Symbols", "lib.dylib"), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	m := rules.NewMatcher(rules.Seed(), home)
+	res := Scan(Options{Root: root, Home: home, MinSize: 1 << 40, Workers: 2}, m, nil)
+
+	got := findAllByRule(res.Findings, "xcode-devicesupport")
+	if len(got) != 3 {
+		t.Fatalf("got %d device-support findings, want one per version (3)", len(got))
+	}
+	for _, f := range got {
+		if f.Path == ds {
+			t.Errorf("the parent directory must not be offered as a finding: %s", f.Path)
+		}
+		want := versions[filepath.Base(f.Path)]
+		if int(f.Size) != want {
+			t.Errorf("%s: Size = %d, want %d", filepath.Base(f.Path), f.Size, want)
+		}
+	}
+
+	// KeepNewest:1 protects the version still in use; the rest stay Safe.
+	var review, safe int
+	for _, f := range got {
+		switch f.Safety {
+		case findings.Review:
+			review++
+			if !strings.Contains(f.Path, "18.6.2") {
+				t.Errorf("wrong version downgraded to Review: %s", f.Path)
+			}
+			if !strings.Contains(f.What, "most recently used") {
+				t.Errorf("Review row must say why it was kept, got %q", f.What)
+			}
+		case findings.Safe:
+			safe++
+		}
+	}
+	if review != 1 || safe != 2 {
+		t.Errorf("got %d Review / %d Safe, want 1 / 2", review, safe)
+	}
+}
+
+// Loose files beside the version directories are counted for scan totals but
+// never offered for deletion.
+func TestScanPerChildCountsLooseFilesWithoutOfferingThem(t *testing.T) {
+	withPerChildFloor(t, 1000)
+	root := t.TempDir()
+	home := root
+	ds := filepath.Join(home, "Library", "Developer", "Xcode", "iOS DeviceSupport")
+	write(t, filepath.Join(ds, "iPhone12,1 18.6.2 (22G100)", "Symbols", "lib.dylib"), 5000)
+	write(t, filepath.Join(ds, ".DS_Store"), 100)
+
+	m := rules.NewMatcher(rules.Seed(), home)
+	res := Scan(Options{Root: root, Home: home, MinSize: 1 << 40, Workers: 1}, m, nil)
+
+	if res.TotalBytes != 5100 {
+		t.Errorf("TotalBytes = %d, want 5100 (loose file included in accounting)", res.TotalBytes)
+	}
+	for _, f := range res.Findings {
+		if f.Path == filepath.Join(ds, ".DS_Store") {
+			t.Error("a loose file must never become its own finding")
+		}
+	}
+}
+
+// Children too small to matter must not each get a row, but their bytes must
+// still be accounted for.
+func TestScanPerChildSkipsTrivialChildren(t *testing.T) {
+	withPerChildFloor(t, 100_000)
+	root := t.TempDir()
+	home := root
+	arch := filepath.Join(home, "Library", "Developer", "Xcode", "Archives")
+	write(t, filepath.Join(arch, "2026-07-02", "app.xcarchive", "big.bin"), 400_000)
+	for _, d := range []string{"2025-01-14", "2025-02-03", "2025-02-19"} {
+		write(t, filepath.Join(arch, d, "note.txt"), 6000)
+	}
+
+	m := rules.NewMatcher(rules.Seed(), home)
+	res := Scan(Options{Root: root, Home: home, MinSize: 1 << 40, Workers: 2}, m, nil)
+
+	got := findAllByRule(res.Findings, "xcode-archives")
+	if len(got) != 1 {
+		t.Fatalf("got %d archive findings, want only the one above the floor", len(got))
+	}
+	if filepath.Base(got[0].Path) != "2026-07-02" {
+		t.Errorf("kept the wrong child: %s", got[0].Path)
+	}
+	if want := int64(400_000 + 18000); res.TotalBytes != want {
+		t.Errorf("TotalBytes = %d, want %d (skipped children still counted)", res.TotalBytes, want)
+	}
+}
+
+// If no child clears the floor the match must still be reported, as one
+// finding for the whole directory, rather than vanishing.
+func TestScanPerChildFallsBackToWholeMatch(t *testing.T) {
+	withPerChildFloor(t, 100_000)
+	root := t.TempDir()
+	home := root
+	arch := filepath.Join(home, "Library", "Developer", "Xcode", "Archives")
+	for _, d := range []string{"2025-01-14", "2025-02-03", "2025-02-19"} {
+		write(t, filepath.Join(arch, d, "note.txt"), 6000)
+	}
+
+	m := rules.NewMatcher(rules.Seed(), home)
+	res := Scan(Options{Root: root, Home: home, MinSize: 1 << 40, Workers: 2}, m, nil)
+
+	got := findAllByRule(res.Findings, "xcode-archives")
+	if len(got) != 1 {
+		t.Fatalf("got %d archive findings, want 1 whole-match fallback", len(got))
+	}
+	if got[0].Path != arch {
+		t.Errorf("fallback Path = %s, want the match root %s", got[0].Path, arch)
+	}
+	if got[0].Size != 18000 {
+		t.Errorf("fallback Size = %d, want 18000", got[0].Size)
+	}
+}
+
+// An empty PerChild directory produces nothing at all.
+func TestScanPerChildEmptyProducesNoFinding(t *testing.T) {
+	root := t.TempDir()
+	home := root
+	arch := filepath.Join(home, "Library", "Developer", "Xcode", "Archives")
+	if err := os.MkdirAll(arch, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m := rules.NewMatcher(rules.Seed(), home)
+	res := Scan(Options{Root: root, Home: home, MinSize: 1 << 40, Workers: 1}, m, nil)
+	if got := findAllByRule(res.Findings, "xcode-archives"); len(got) != 0 {
+		t.Errorf("empty match produced %d findings, want 0", len(got))
+	}
+}
