@@ -6,7 +6,7 @@ Date: 2026-09-09
 ## Where this came from
 
 The tool could not run at all on a headless Mac mini over SSH, which is where
-a disk audit is most wanted. Reproduced on 192.168.18.202 before writing any
+a disk audit is most wanted. Reproduced on the mini before writing any
 code:
 
 ```
@@ -142,8 +142,8 @@ missing one, and a machine-readable interface has no reader to notice.
 - `TotalFiles` is collected but not in the document; unlike `Unreadable` it
   does not change how the reported sizes should be read.
 - Two rule-coverage gaps the report made visible on the mini, both out of scope
-  here because this feature changes no rules: `~/cache/edot/esuite/ework-ios`
-  (3.7 GB) and `~/builds/.../ework-ios/build` (3.2 GB) land in Info as
+  here because this feature changes no rules: `~/cache/<org>/<project>/<app>`
+  (3.7 GB) and `~/builds/.../<app>/build` (3.2 GB) land in Info as
   unrecognized, though a GitLab CI cache and an Xcode build directory are
   exactly the shapes a rule should claim. Their siblings under `Tuist/.build`
   do match `spm-build-dirs`.

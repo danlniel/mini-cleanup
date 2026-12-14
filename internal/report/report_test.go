@@ -138,7 +138,7 @@ func TestBuildCopiesEveryFindingField(t *testing.T) {
 	res := scan.Result{Findings: []findings.Finding{{
 		RuleID:    "gitlab-runner-cache",
 		Category:  "CI",
-		Path:      "/Users/u/cache/edot/esuite",
+		Path:      "/Users/u/cache/acme/app",
 		Size:      26_000_000_000,
 		Items:     128431,
 		LastMod:   lastMod,
@@ -153,7 +153,7 @@ func TestBuildCopiesEveryFindingField(t *testing.T) {
 	want := Finding{
 		RuleID:       "gitlab-runner-cache",
 		Category:     "CI",
-		Path:         "/Users/u/cache/edot/esuite",
+		Path:         "/Users/u/cache/acme/app",
 		SizeBytes:    26_000_000_000,
 		SizeHuman:    "26.0 GB",
 		Items:        128431,
